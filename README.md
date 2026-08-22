@@ -1,20 +1,6 @@
 # json_parser
 
-[![Package Version](https://img.shields.io/hexpm/v/json_parser)](https://hex.pm/packages/json_parser)
-[![Hex Docs](https://img.shields.io/badge/hex-docs-ffaff3)](https://json-parser.hexdocs.pm/)
-
-```sh
-gleam add json_parser@1
-```
-```gleam
-import json_parser
-
-pub fn main() -> Nil {
-  // TODO: An example of the project in use
-}
-```
-
-Further documentation can be found at <https://json-parser.hexdocs.pm/>.
+Minimal JSON parser in Gleam language, for learning purpose.
 
 ## Development
 
