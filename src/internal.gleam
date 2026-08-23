@@ -63,3 +63,108 @@ pub fn parse_string(text: String) -> Result(JsonValue, String) {
   |> JsonString()
   |> Ok()
 }
+
+pub fn from_string(text: String) -> Result(JsonValue, String) {
+  let text = text |> string.trim()
+
+  case text |> string.pop_grapheme() {
+    Ok(#("\"", _rest)) -> parse_string(text)
+    Ok(#("t", _rest)) -> parse_boolean(text)
+    Ok(#("f", _rest)) -> parse_boolean(text)
+    Ok(#("n", _rest)) -> parse_null(text)
+    Ok(#("[", _rest)) -> parse_array(text)
+    Ok(#("{", _rest)) -> parse_object(text)
+    Ok(#(_, _)) -> parse_number(text)
+    Error(Nil) -> Error("Unexpected end of input")
+  }
+}
+
+pub fn to_string(value: JsonValue) -> String {
+  case value {
+    JsonNull -> "null"
+    JsonBool(True) -> "true"
+    JsonBool(False) -> "false"
+    JsonNumber(IntNumber(num)) -> num |> int.to_string()
+    JsonNumber(FloatNumber(num)) -> num |> float.to_string()
+    JsonString(str) ->
+      "\""
+      |> string.append(str)
+      |> string.append("\"")
+    JsonArray(vals) ->
+      "["
+      |> string.append(
+        vals
+        |> list.map(fn(val) { val |> to_string })
+        |> string.join(",")
+        |> string.append("]"),
+      )
+
+    JsonObject(vals) ->
+      "{"
+      |> string.append(
+        vals
+        |> list.map(fn(m) {
+          let #(key, val) = m
+
+          key
+          |> string.append(":")
+          |> string.append(val |> to_string)
+        })
+        |> string.join(",")
+        |> string.append("}"),
+      )
+  }
+}
+
+pub fn parse_array(text: String) -> Result(JsonValue, String) {
+  use <- bool.guard(
+    when: !string.starts_with(text, "[") || !string.ends_with(text, "]"),
+    return: Error("Could not parse array"),
+  )
+
+  text
+  |> string.remove_prefix("[")
+  |> string.remove_suffix("]")
+  |> string.split(",")
+  |> list.map(fn(s) { s |> string.trim() })
+  |> list.drop_while(fn(s) { s |> string.length() == 0 })
+  |> list.map(fn(s) { s |> from_string() })
+  |> result.all()
+  |> result.map(fn(r) { r |> JsonArray() })
+}
+
+pub fn parse_object(text: String) -> Result(JsonValue, String) {
+  use <- bool.guard(
+    when: !string.starts_with(text, "{") || !string.ends_with(text, "}"),
+    return: Error("Could not parse object"),
+  )
+
+  text
+  |> string.remove_prefix("{")
+  |> string.remove_suffix("}")
+  |> string.split(",")
+  |> list.map(fn(s) { s |> string.trim() })
+  |> list.drop_while(fn(s) { s |> string.length() == 0 })
+  |> list.map(fn(s) {
+    case s |> string.split(":") |> list.map(fn(kv) { kv |> string.trim() }) {
+      [k_str, v_str] -> {
+        use k <- result.try(
+          k_str
+          |> parse_string()
+          |> result.map(fn(j_str) {
+            let assert JsonString(str) = j_str
+            str
+          }),
+        )
+
+        use v <- result.try(v_str |> from_string())
+
+        Ok(#(k, v))
+      }
+
+      _ -> Error("Could not split object attribute")
+    }
+  })
+  |> result.all()
+  |> result.map(fn(r) { r |> JsonObject() })
+}

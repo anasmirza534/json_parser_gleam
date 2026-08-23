@@ -1,8 +1,10 @@
+import gleam/list
 import gleam/result
 import gleeunit
 import internal.{
-  FloatNumber, IntNumber, JsonBool, JsonNull, JsonNumber, JsonString,
-  parse_boolean, parse_null, parse_number, parse_string,
+  FloatNumber, IntNumber, JsonArray, JsonBool, JsonNull, JsonNumber, JsonObject,
+  JsonString, parse_array, parse_boolean, parse_null, parse_number, parse_object,
+  parse_string,
 }
 
 pub fn main() -> Nil {
@@ -47,4 +49,34 @@ pub fn parse_string_test() {
 
   let res = parse_string("false")
   assert res |> result.is_error()
+}
+
+pub fn parse_array_test() {
+  let assert Ok(JsonArray(values)) = parse_array("[1, 2,3]")
+  assert values
+    == [1, 2, 3]
+    |> list.map(fn(n) { n |> IntNumber |> JsonNumber })
+
+  let assert Ok(JsonArray(values)) = parse_array("[]")
+  assert values == []
+
+  let assert Ok(JsonArray(values)) = parse_array("[ ]")
+  assert values == []
+}
+
+pub fn parse_object_test() {
+  let assert Ok(JsonObject(values)) =
+    parse_object("{\"a\": 1, \"b\":2,\"c\":3}")
+  assert values
+    == [#("a", 1), #("b", 2), #("c", 3)]
+    |> list.map(fn(m) {
+      let #(k, v) = m
+      #(k, v |> IntNumber |> JsonNumber)
+    })
+
+  let assert Ok(JsonObject(values)) = parse_object("{}")
+  assert values == []
+
+  let assert Ok(JsonObject(values)) = parse_object("{   }")
+  assert values == []
 }
