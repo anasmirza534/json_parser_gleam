@@ -1,5 +1,8 @@
+import gleam/bool
 import gleam/float
 import gleam/int
+import gleam/list
+import gleam/result
 import gleam/string
 
 pub type Number {
@@ -14,7 +17,7 @@ pub type JsonValue {
   JsonString(String)
 
   JsonArray(List(JsonValue))
-  JsonObject(#(String, JsonValue))
+  JsonObject(List(#(String, JsonValue)))
 }
 
 pub fn parse_null(text: String) -> Result(JsonValue, String) {
@@ -35,24 +38,28 @@ pub fn parse_boolean(text: String) -> Result(JsonValue, String) {
 pub fn parse_number(text: String) -> Result(JsonValue, String) {
   case text |> string.contains(".") {
     True ->
-      case text |> float.parse() {
-        Ok(value) -> Ok(JsonNumber(FloatNumber(value)))
-        Error(_) -> Error("Could not parse float number")
-      }
+      text
+      |> float.parse()
+      |> result.map(fn(value) { value |> FloatNumber() |> JsonNumber() })
+      |> result.replace_error("Could not parse float number")
+
     False ->
-      case text |> int.parse() {
-        Ok(value) -> Ok(JsonNumber(IntNumber(value)))
-        Error(_) -> Error("Could not parse int number")
-      }
+      text
+      |> int.parse()
+      |> result.map(fn(value) { value |> IntNumber() |> JsonNumber() })
+      |> result.replace_error("Could not parse int number")
   }
 }
 
 pub fn parse_string(text: String) -> Result(JsonValue, String) {
-  case text |> string.starts_with("\"") && text |> string.ends_with("\"") {
-    True ->
-      Ok(JsonString(
-        text |> string.remove_prefix("\"") |> string.remove_suffix("\""),
-      ))
-    False -> Error("Could not parse string")
-  }
+  use <- bool.guard(
+    when: !string.starts_with(text, "\"") || !string.ends_with(text, "\""),
+    return: Error("Could not parse string"),
+  )
+
+  text
+  |> string.remove_prefix("\"")
+  |> string.remove_suffix("\"")
+  |> JsonString()
+  |> Ok()
 }
