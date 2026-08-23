@@ -12,10 +12,29 @@ pub fn main() -> Nil {
 }
 
 pub fn parse_null_test() {
-  let assert Ok(parse_value) = parse_null("null")
+  let assert Ok(#(parse_value, rem_str)) = parse_null("null")
   assert parse_value == JsonNull
+  assert rem_str == ""
 
   assert parse_null("hello, world!") |> result.is_error()
+
+  let assert Error(_res) = parse_null("nullify")
+
+  let assert Ok(#(parsed_value, rem_str)) = parse_null("null,")
+  assert parsed_value == JsonNull
+  assert rem_str == ","
+
+  let assert Ok(#(parsed_value, rem_str)) = parse_null("null]")
+  assert parsed_value == JsonNull
+  assert rem_str == "]"
+
+  let assert Ok(#(parsed_value, rem_str)) = parse_null("null}")
+  assert parsed_value == JsonNull
+  assert rem_str == "}"
+
+  let assert Ok(#(parsed_value, rem_str)) = parse_null("null, true")
+  assert parsed_value == JsonNull
+  assert rem_str == ", true"
 }
 
 pub fn parse_boolean_test() {

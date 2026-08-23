@@ -20,11 +20,27 @@ pub type JsonValue {
   JsonObject(List(#(String, JsonValue)))
 }
 
-pub fn parse_null(text: String) -> Result(JsonValue, String) {
-  case text {
-    "null" -> Ok(JsonNull)
-    _ -> Error("Could not parse null")
+pub fn parse_null(text: String) -> Result(#(JsonValue, String), String) {
+  let trimmed = text |> string.trim()
+
+  use <- bool.guard(
+    when: !string.starts_with(trimmed, "null"),
+    return: "Could not parse null" |> Error(),
+  )
+
+  let extra = trimmed |> string.remove_prefix("null") |> string.trim()
+
+  let first = case extra |> string.pop_grapheme() {
+    Ok(#(char, _)) -> char
+    Error(Nil) -> ""
   }
+
+  use <- bool.guard(
+    when: !list.contains(["", ",", "]", "}"], first),
+    return: "Unexpected character after null" |> Error(),
+  )
+
+  #(JsonNull, extra) |> Ok()
 }
 
 pub fn parse_boolean(text: String) -> Result(JsonValue, String) {
@@ -71,7 +87,13 @@ pub fn from_string(text: String) -> Result(JsonValue, String) {
     Ok(#("\"", _rest)) -> parse_string(text)
     Ok(#("t", _rest)) -> parse_boolean(text)
     Ok(#("f", _rest)) -> parse_boolean(text)
-    Ok(#("n", _rest)) -> parse_null(text)
+    Ok(#("n", _rest)) ->
+      text
+      |> parse_null()
+      |> result.map(fn(val) {
+        let #(jv, _rem_str) = val
+        jv
+      })
     Ok(#("[", _rest)) -> parse_array(text)
     Ok(#("{", _rest)) -> parse_object(text)
     Ok(#(_, _)) -> parse_number(text)
