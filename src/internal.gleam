@@ -21,6 +21,8 @@ pub type JsonValue {
   JsonObject(List(#(String, JsonValue)))
 }
 
+const allowed_after_parse = ["", ",", "]", "}"]
+
 pub fn parse_literal(
   text: String,
   literal: String,
@@ -41,7 +43,7 @@ pub fn parse_literal(
   }
 
   use <- bool.guard(
-    when: !list.contains(["", ",", "]", "}"], first),
+    when: !list.contains(allowed_after_parse, first),
     return: Error("Unexpected character after " <> literal),
   )
 
@@ -70,10 +72,18 @@ pub fn parse_number(text: String) -> Result(#(JsonValue, String), String) {
       })
     })
     |> list.sort(fn(a, b) {
-      int.compare(string.length(a.0), string.length(b.0))
+      let al = a |> pair.first() |> string.length()
+      let bl = b |> pair.first() |> string.length()
+
+      int.compare(al, bl)
     })
     |> list.first()
-    |> result.map(fn(match) { #(string.trim(match.0), string.trim(match.1)) })
+    |> result.map(fn(match) {
+      #(
+        match |> pair.first() |> string.trim(),
+        match |> pair.second() |> string.trim(),
+      )
+    })
     |> result.unwrap(#(trimmed, ""))
 
   case num_str |> string.contains(".") {
@@ -92,24 +102,57 @@ pub fn parse_number(text: String) -> Result(#(JsonValue, String), String) {
   |> result.map(fn(parsed) { #(parsed, rem) })
 }
 
-pub fn parse_string(text: String) -> Result(JsonValue, String) {
+fn scan_string_for_escape_char(
+  text: String,
+  acc: String,
+) -> Result(#(String, String), Nil) {
+  use #(char, rest) <- result.try(string.pop_grapheme(text))
+
+  case char {
+    "\"" -> Ok(#(acc, rest))
+    "\\" -> {
+      use #(escaped_char, rest_2) <- result.try(string.pop_grapheme(rest))
+
+      scan_string_for_escape_char(rest_2, acc <> "\\" <> escaped_char)
+    }
+    _ -> scan_string_for_escape_char(rest, acc <> char)
+  }
+}
+
+pub fn parse_string(text: String) -> Result(#(JsonValue, String), String) {
+  let trimmed = text |> string.trim()
+
   use <- bool.guard(
-    when: !string.starts_with(text, "\"") || !string.ends_with(text, "\""),
+    when: !string.starts_with(trimmed, "\""),
     return: Error("Could not parse string"),
   )
 
-  text
+  trimmed
   |> string.remove_prefix("\"")
-  |> string.remove_suffix("\"")
-  |> JsonString()
-  |> Ok()
+  |> scan_string_for_escape_char("")
+  |> result.replace_error("Could not parse string, missing string enclosure")
+  |> result.try(fn(val) {
+    let rem = val |> pair.second() |> string.trim()
+
+    let first = case rem |> string.pop_grapheme() {
+      Ok(#(char, _)) -> char
+      Error(Nil) -> ""
+    }
+
+    use <- bool.guard(
+      when: !list.contains(allowed_after_parse, first),
+      return: Error("Unexpected character after \""),
+    )
+
+    #(val |> pair.first() |> JsonString(), rem) |> Ok()
+  })
 }
 
 pub fn from_string(text: String) -> Result(JsonValue, String) {
   let text = text |> string.trim()
 
   case text |> string.pop_grapheme() {
-    Ok(#("\"", _rest)) -> parse_string(text)
+    Ok(#("\"", _rest)) -> text |> parse_string() |> result.map(pair.first)
     Ok(#("t", _rest)) | Ok(#("f", _rest)) ->
       text |> parse_boolean() |> result.map(pair.first)
     Ok(#("n", _rest)) -> text |> parse_null() |> result.map(pair.first)
@@ -167,11 +210,11 @@ pub fn parse_array(text: String) -> Result(JsonValue, String) {
   |> string.remove_prefix("[")
   |> string.remove_suffix("]")
   |> string.split(",")
-  |> list.map(fn(s) { s |> string.trim() })
-  |> list.drop_while(fn(s) { s |> string.length() == 0 })
-  |> list.map(fn(s) { s |> from_string() })
+  |> list.map(string.trim)
+  |> list.drop_while(fn(s) { string.length(s) == 0 })
+  |> list.map(from_string)
   |> result.all()
-  |> result.map(fn(r) { r |> JsonArray() })
+  |> result.map(JsonArray)
 }
 
 pub fn parse_object(text: String) -> Result(JsonValue, String) {
@@ -184,21 +227,25 @@ pub fn parse_object(text: String) -> Result(JsonValue, String) {
   |> string.remove_prefix("{")
   |> string.remove_suffix("}")
   |> string.split(",")
-  |> list.map(fn(s) { s |> string.trim() })
-  |> list.drop_while(fn(s) { s |> string.length() == 0 })
+  |> list.map(string.trim)
+  |> list.drop_while(fn(s) { string.length(s) == 0 })
   |> list.map(fn(s) {
-    case s |> string.split(":") |> list.map(fn(kv) { kv |> string.trim() }) {
+    case
+      s
+      |> string.split(":")
+      |> list.map(string.trim)
+    {
       [k_str, v_str] -> {
         use k <- result.try(
           k_str
           |> parse_string()
           |> result.map(fn(j_str) {
-            let assert JsonString(str) = j_str
+            let assert JsonString(str) = j_str |> pair.first()
             str
           }),
         )
 
-        use v <- result.try(v_str |> from_string())
+        use v <- result.try(from_string(v_str))
 
         Ok(#(k, v))
       }
@@ -207,5 +254,5 @@ pub fn parse_object(text: String) -> Result(JsonValue, String) {
     }
   })
   |> result.all()
-  |> result.map(fn(r) { r |> JsonObject() })
+  |> result.map(JsonObject)
 }

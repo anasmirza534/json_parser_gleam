@@ -12,99 +12,67 @@ pub fn main() -> Nil {
 }
 
 pub fn parse_null_test() {
-  let assert Ok(#(parse_value, rem_str)) = parse_null("null")
-  assert parse_value == JsonNull
-  assert rem_str == ""
+  let assert Ok(#(JsonNull, "")) = parse_null("null")
 
   assert parse_null("hello, world!") |> result.is_error()
 
-  let assert Error(_res) = parse_null("nullify")
+  assert parse_null("nullify") |> result.is_error()
 
-  let assert Ok(#(parsed_value, rem_str)) = parse_null("null,")
-  assert parsed_value == JsonNull
-  assert rem_str == ","
+  let assert Ok(#(JsonNull, ",")) = parse_null("null,")
 
-  let assert Ok(#(parsed_value, rem_str)) = parse_null("null]")
-  assert parsed_value == JsonNull
-  assert rem_str == "]"
+  let assert Ok(#(JsonNull, "]")) = parse_null("null]")
 
-  let assert Ok(#(parsed_value, rem_str)) = parse_null("null}")
-  assert parsed_value == JsonNull
-  assert rem_str == "}"
+  let assert Ok(#(JsonNull, "}")) = parse_null("null}")
 
-  let assert Ok(#(parsed_value, rem_str)) = parse_null("null, true")
-  assert parsed_value == JsonNull
-  assert rem_str == ", true"
+  let assert Ok(#(JsonNull, ", true")) = parse_null("null, true")
 }
 
 pub fn parse_boolean_test() {
-  let assert Ok(#(parsed_value, rem_str)) = parse_boolean("true")
-  assert parsed_value == JsonBool(True)
-  assert rem_str == ""
+  let assert Ok(#(JsonBool(True), "")) = parse_boolean("true")
 
-  let assert Ok(#(parsed_value, rem_str)) = parse_boolean("false")
-  assert parsed_value == JsonBool(False)
-  assert rem_str == ""
+  let assert Ok(#(JsonBool(False), "")) = parse_boolean("false")
 
-  let res = parse_boolean("falsee")
-  assert res |> result.is_error()
+  assert parse_boolean("falsee") |> result.is_error()
 
-  let assert Ok(#(parsed_value, rem_str)) = parse_boolean("false, ")
-  assert parsed_value == JsonBool(False)
-  assert rem_str == ","
+  let assert Ok(#(JsonBool(False), ",")) = parse_boolean("false, ")
 
-  let assert Ok(#(parsed_value, rem_str)) = parse_boolean("false ] ")
-  assert parsed_value == JsonBool(False)
-  assert rem_str == "]"
+  let assert Ok(#(JsonBool(False), "]")) = parse_boolean("false ] ")
 }
 
 pub fn parse_number_test() {
-  let assert Ok(#(JsonNumber(parsed_value), rem_str)) = parse_number("3")
-  assert parsed_value == IntNumber(3)
-  assert rem_str == ""
+  let assert Ok(#(JsonNumber(IntNumber(3)), "")) = parse_number("3")
 
-  let assert Ok(#(JsonNumber(parsed_value), rem_str)) = parse_number("45")
-  assert parsed_value == IntNumber(45)
-  assert rem_str == ""
+  let assert Ok(#(JsonNumber(IntNumber(45)), "")) = parse_number("45")
 
-  let parsed_value = parse_number("45Val")
-  assert result.is_error(parsed_value)
+  assert parse_number("45Val") |> result.is_error()
 
-  let assert Ok(#(JsonNumber(parsed_value), rem_str)) = parse_number("3.5")
-  assert parsed_value == FloatNumber(3.5)
-  assert rem_str == ""
+  let assert Ok(#(JsonNumber(FloatNumber(3.5)), "")) = parse_number("3.5")
 
-  let assert Ok(#(JsonNumber(parsed_value), rem_str)) = parse_number("45.0")
-  assert parsed_value == FloatNumber(45.0)
-  assert rem_str == ""
+  let assert Ok(#(JsonNumber(FloatNumber(45.0)), "")) = parse_number("45.0")
 
-  let assert Ok(#(JsonNumber(parsed_value), rem_str)) = parse_number("45.0 , ")
-  assert parsed_value == FloatNumber(45.0)
-  assert rem_str == ","
+  let assert Ok(#(JsonNumber(FloatNumber(45.0)), ",")) = parse_number("45.0 , ")
 
-  let assert Ok(#(JsonNumber(parsed_value), rem_str)) =
+  let assert Ok(#(JsonNumber(FloatNumber(45.0)), ", ]")) =
     parse_number("45.0 , ]  ")
-  assert parsed_value == FloatNumber(45.0)
-  assert rem_str == ", ]"
 
-  let ret = parse_number("45.0  [  ")
-  assert ret |> result.is_error()
+  assert parse_number("45.0  [  ") |> result.is_error()
 
-  let assert Ok(#(JsonNumber(parsed_value), rem_str)) =
+  let assert Ok(#(JsonNumber(FloatNumber(45.0)), "] ,")) =
     parse_number("45.0 ] , ")
-  assert parsed_value == FloatNumber(45.0)
-  assert rem_str == "] ,"
 }
 
 pub fn parse_string_test() {
-  let assert Ok(JsonString(parsed_value)) = parse_string("\"hello world\"")
-  assert parsed_value == "hello world"
+  let assert Ok(#(JsonString("hello world"), "")) =
+    parse_string("\"hello world\"")
 
-  let res = parse_string("\"hello world")
-  assert res |> result.is_error()
+  assert parse_string("\"hello world") |> result.is_error()
 
-  let res = parse_string("false")
-  assert res |> result.is_error()
+  assert parse_string("false") |> result.is_error()
+
+  assert parse_string("\"hello\"invalid") |> result.is_error()
+
+  let assert Ok(#(JsonString("say \\\"hi\\\""), "")) =
+    parse_string("\"say \\\"hi\\\"\"")
 }
 
 pub fn parse_array_test() {
