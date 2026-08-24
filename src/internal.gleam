@@ -58,20 +58,38 @@ pub fn parse_boolean(text: String) -> Result(#(JsonValue, String), String) {
   |> result.replace_error("Could not parse boolean")
 }
 
-pub fn parse_number(text: String) -> Result(JsonValue, String) {
-  case text |> string.contains(".") {
+pub fn parse_number(text: String) -> Result(#(JsonValue, String), String) {
+  let trimmed = text |> string.trim()
+
+  let #(num_str, rem) =
+    [",", "]", "}"]
+    |> list.filter_map(fn(delim) {
+      string.split_once(trimmed, delim)
+      |> result.map(fn(val) {
+        val |> pair.map_second(fn(after) { delim <> after })
+      })
+    })
+    |> list.sort(fn(a, b) {
+      int.compare(string.length(a.0), string.length(b.0))
+    })
+    |> list.first()
+    |> result.map(fn(match) { #(string.trim(match.0), string.trim(match.1)) })
+    |> result.unwrap(#(trimmed, ""))
+
+  case num_str |> string.contains(".") {
     True ->
-      text
+      num_str
       |> float.parse()
       |> result.map(fn(value) { value |> FloatNumber() |> JsonNumber() })
       |> result.replace_error("Could not parse float number")
 
     False ->
-      text
+      num_str
       |> int.parse()
       |> result.map(fn(value) { value |> IntNumber() |> JsonNumber() })
       |> result.replace_error("Could not parse int number")
   }
+  |> result.map(fn(parsed) { #(parsed, rem) })
 }
 
 pub fn parse_string(text: String) -> Result(JsonValue, String) {
@@ -97,7 +115,7 @@ pub fn from_string(text: String) -> Result(JsonValue, String) {
     Ok(#("n", _rest)) -> text |> parse_null() |> result.map(pair.first)
     Ok(#("[", _rest)) -> parse_array(text)
     Ok(#("{", _rest)) -> parse_object(text)
-    Ok(#(_, _)) -> parse_number(text)
+    Ok(#(_, _)) -> text |> parse_number() |> result.map(pair.first)
     Error(Nil) -> Error("Unexpected end of input")
   }
 }

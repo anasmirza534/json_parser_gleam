@@ -59,20 +59,41 @@ pub fn parse_boolean_test() {
 }
 
 pub fn parse_number_test() {
-  let assert Ok(JsonNumber(parsed_value)) = parse_number("3")
+  let assert Ok(#(JsonNumber(parsed_value), rem_str)) = parse_number("3")
   assert parsed_value == IntNumber(3)
+  assert rem_str == ""
 
-  let assert Ok(JsonNumber(parsed_value)) = parse_number("45")
+  let assert Ok(#(JsonNumber(parsed_value), rem_str)) = parse_number("45")
   assert parsed_value == IntNumber(45)
+  assert rem_str == ""
 
   let parsed_value = parse_number("45Val")
   assert result.is_error(parsed_value)
 
-  let assert Ok(JsonNumber(parsed_value)) = parse_number("3.5")
+  let assert Ok(#(JsonNumber(parsed_value), rem_str)) = parse_number("3.5")
   assert parsed_value == FloatNumber(3.5)
+  assert rem_str == ""
 
-  let assert Ok(JsonNumber(parsed_value)) = parse_number("45.0")
+  let assert Ok(#(JsonNumber(parsed_value), rem_str)) = parse_number("45.0")
   assert parsed_value == FloatNumber(45.0)
+  assert rem_str == ""
+
+  let assert Ok(#(JsonNumber(parsed_value), rem_str)) = parse_number("45.0 , ")
+  assert parsed_value == FloatNumber(45.0)
+  assert rem_str == ","
+
+  let assert Ok(#(JsonNumber(parsed_value), rem_str)) =
+    parse_number("45.0 , ]  ")
+  assert parsed_value == FloatNumber(45.0)
+  assert rem_str == ", ]"
+
+  let ret = parse_number("45.0  [  ")
+  assert ret |> result.is_error()
+
+  let assert Ok(#(JsonNumber(parsed_value), rem_str)) =
+    parse_number("45.0 ] , ")
+  assert parsed_value == FloatNumber(45.0)
+  assert rem_str == "] ,"
 }
 
 pub fn parse_string_test() {
