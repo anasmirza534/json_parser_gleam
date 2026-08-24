@@ -38,8 +38,24 @@ pub fn parse_null_test() {
 }
 
 pub fn parse_boolean_test() {
-  let assert Ok(parsed_value) = parse_boolean("true")
+  let assert Ok(#(parsed_value, rem_str)) = parse_boolean("true")
   assert parsed_value == JsonBool(True)
+  assert rem_str == ""
+
+  let assert Ok(#(parsed_value, rem_str)) = parse_boolean("false")
+  assert parsed_value == JsonBool(False)
+  assert rem_str == ""
+
+  let res = parse_boolean("falsee")
+  assert res |> result.is_error()
+
+  let assert Ok(#(parsed_value, rem_str)) = parse_boolean("false, ")
+  assert parsed_value == JsonBool(False)
+  assert rem_str == ","
+
+  let assert Ok(#(parsed_value, rem_str)) = parse_boolean("false ] ")
+  assert parsed_value == JsonBool(False)
+  assert rem_str == "]"
 }
 
 pub fn parse_number_test() {

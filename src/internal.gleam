@@ -2,6 +2,7 @@ import gleam/bool
 import gleam/float
 import gleam/int
 import gleam/list
+import gleam/pair
 import gleam/result
 import gleam/string
 
@@ -20,15 +21,19 @@ pub type JsonValue {
   JsonObject(List(#(String, JsonValue)))
 }
 
-pub fn parse_null(text: String) -> Result(#(JsonValue, String), String) {
+pub fn parse_literal(
+  text: String,
+  literal: String,
+  value: JsonValue,
+) -> Result(#(JsonValue, String), String) {
   let trimmed = text |> string.trim()
 
   use <- bool.guard(
-    when: !string.starts_with(trimmed, "null"),
-    return: "Could not parse null" |> Error(),
+    when: !string.starts_with(trimmed, literal),
+    return: Error("Could not parse " <> literal),
   )
 
-  let extra = trimmed |> string.remove_prefix("null") |> string.trim()
+  let extra = trimmed |> string.remove_prefix(literal) |> string.trim()
 
   let first = case extra |> string.pop_grapheme() {
     Ok(#(char, _)) -> char
@@ -37,18 +42,20 @@ pub fn parse_null(text: String) -> Result(#(JsonValue, String), String) {
 
   use <- bool.guard(
     when: !list.contains(["", ",", "]", "}"], first),
-    return: "Unexpected character after null" |> Error(),
+    return: Error("Unexpected character after " <> literal),
   )
 
-  #(JsonNull, extra) |> Ok()
+  Ok(#(value, extra))
 }
 
-pub fn parse_boolean(text: String) -> Result(JsonValue, String) {
-  case text {
-    "true" -> Ok(JsonBool(True))
-    "false" -> Ok(JsonBool(False))
-    _ -> Error("Could not parse boolean")
-  }
+pub fn parse_null(text: String) -> Result(#(JsonValue, String), String) {
+  parse_literal(text, "null", JsonNull)
+}
+
+pub fn parse_boolean(text: String) -> Result(#(JsonValue, String), String) {
+  parse_literal(text, "true", JsonBool(True))
+  |> result.or(parse_literal(text, "false", JsonBool(False)))
+  |> result.replace_error("Could not parse boolean")
 }
 
 pub fn parse_number(text: String) -> Result(JsonValue, String) {
@@ -85,15 +92,9 @@ pub fn from_string(text: String) -> Result(JsonValue, String) {
 
   case text |> string.pop_grapheme() {
     Ok(#("\"", _rest)) -> parse_string(text)
-    Ok(#("t", _rest)) -> parse_boolean(text)
-    Ok(#("f", _rest)) -> parse_boolean(text)
-    Ok(#("n", _rest)) ->
-      text
-      |> parse_null()
-      |> result.map(fn(val) {
-        let #(jv, _rem_str) = val
-        jv
-      })
+    Ok(#("t", _rest)) | Ok(#("f", _rest)) ->
+      text |> parse_boolean() |> result.map(pair.first)
+    Ok(#("n", _rest)) -> text |> parse_null() |> result.map(pair.first)
     Ok(#("[", _rest)) -> parse_array(text)
     Ok(#("{", _rest)) -> parse_object(text)
     Ok(#(_, _)) -> parse_number(text)
