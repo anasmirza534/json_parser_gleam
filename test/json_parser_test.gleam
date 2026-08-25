@@ -76,33 +76,37 @@ pub fn parse_string_test() {
 }
 
 pub fn parse_array_test() {
-  let assert Ok(JsonArray(values)) = parse_array("[1, 2,3]")
-  assert values
-    == [1, 2, 3]
-    |> list.map(fn(n) { n |> IntNumber |> JsonNumber })
+  let json_ints = [1, 2, 3] |> list.map(fn(n) { n |> IntNumber |> JsonNumber })
 
-  let assert Ok(JsonArray(values)) = parse_array("[]")
-  assert values == []
+  let assert Ok(#(JsonArray(values), "")) = parse_array("[1, 2,3]")
+  assert values == json_ints
 
-  let assert Ok(JsonArray(values)) = parse_array("[ ]")
-  assert values == []
+  let assert Ok(#(JsonArray([]), "")) = parse_array("[]")
+
+  let assert Ok(#(JsonArray([]), "")) = parse_array("[ ]")
+
+  assert parse_array("[1,2,]") |> result.is_error()
+
+  let assert Ok(#(JsonArray(_), "")) = parse_array("[[1,2] , [3,4]]")
 }
 
 pub fn parse_object_test() {
-  let assert Ok(JsonObject(values)) =
-    parse_object("{\"a\": 1, \"b\":2,\"c\":3}")
-  assert values
-    == [#("a", 1), #("b", 2), #("c", 3)]
+  let json_obj =
+    [#("a", 1), #("b", 2), #("c", 3)]
     |> list.map(fn(m) {
       let #(k, v) = m
       #(k, v |> IntNumber |> JsonNumber)
     })
 
-  let assert Ok(JsonObject(values)) = parse_object("{}")
-  assert values == []
+  let assert Ok(#(JsonObject(values), "")) =
+    parse_object("{\"a\": 1, \"b\":2,\"c\":3}")
+  assert values == json_obj
 
-  let assert Ok(JsonObject(values)) = parse_object("{   }")
-  assert values == []
+  let assert Ok(#(JsonObject([]), "")) = parse_object("{}")
+
+  let assert Ok(#(JsonObject([]), "")) = parse_object("{   }")
+
+  assert parse_object("{\"a\":1,}") |> result.is_error()
 }
 
 pub fn from_string_integration_test() {
@@ -153,16 +157,21 @@ pub fn from_string_integration_test() {
   // round-trip: parse then serialize a flat value back
   let assert Ok(parsed) = from_string("[1,2,3]")
   assert to_string(parsed) == "[1,2,3]"
-}
 
-pub fn known_limitations_test() {
-  // nesting isn't supported — parse_array/parse_object split flatly on "," and ":"
-  assert from_string("[[1,2],[3,4]]") |> result.is_error()
-  assert from_string("{\"a\":{\"b\":1}}") |> result.is_error()
+  // nesting
+  let assert Ok(JsonArray([
+    JsonArray([JsonNumber(IntNumber(1)), JsonNumber(IntNumber(2))]),
+    JsonArray([JsonNumber(IntNumber(3)), JsonNumber(IntNumber(4))]),
+  ])) = from_string("[[1,2],[3,4]]")
 
-  // a comma or colon *inside* a string value breaks the flat split
-  assert from_string("{\"time\":\"12:30\"}") |> result.is_error()
-  assert from_string("[\"a,b\"]") |> result.is_error()
+  let assert Ok(JsonObject([
+    #("a", JsonObject([#("b", JsonNumber(IntNumber(1)))])),
+  ])) = from_string("{\"a\":{\"b\":1}}")
+
+  let assert Ok(JsonObject([#("time", JsonString("12:30"))])) =
+    from_string("{\"time\":\"12:30\"}")
+
+  let assert Ok(JsonArray([JsonString("a,b")])) = from_string("[\"a,b\"]")
 
   // string values keep raw escape sequences, not decoded characters
   let assert Ok(JsonString(raw)) = from_string("\"say \\\"hi\\\"\"")

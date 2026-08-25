@@ -21,7 +21,7 @@ pub type JsonValue {
   JsonObject(List(#(String, JsonValue)))
 }
 
-const allowed_after_parse = ["", ",", "]", "}"]
+const allowed_after_parse = ["", ",", "]", "}", ":"]
 
 pub fn parse_literal(
   text: String,
@@ -47,11 +47,14 @@ pub fn parse_literal(
     return: Error("Unexpected character after " <> literal),
   )
 
-  Ok(#(value, extra))
+  value
+  |> pair.new(extra)
+  |> Ok()
 }
 
 pub fn parse_null(text: String) -> Result(#(JsonValue, String), String) {
-  parse_literal(text, "null", JsonNull)
+  text
+  |> parse_literal("null", JsonNull)
 }
 
 pub fn parse_boolean(text: String) -> Result(#(JsonValue, String), String) {
@@ -110,12 +113,17 @@ fn scan_string_for_escape_char(
 
   case char {
     "\"" -> Ok(#(acc, rest))
+
     "\\" -> {
       use #(escaped_char, rest_2) <- result.try(string.pop_grapheme(rest))
 
-      scan_string_for_escape_char(rest_2, acc <> "\\" <> escaped_char)
+      rest_2
+      |> scan_string_for_escape_char(acc <> "\\" <> escaped_char)
     }
-    _ -> scan_string_for_escape_char(rest, acc <> char)
+
+    _ ->
+      rest
+      |> scan_string_for_escape_char(acc <> char)
   }
 }
 
@@ -141,24 +149,33 @@ pub fn parse_string(text: String) -> Result(#(JsonValue, String), String) {
 
     use <- bool.guard(
       when: !list.contains(allowed_after_parse, first),
-      return: Error("Unexpected character after \""),
+      return: Error("Unexpected character after \" `" <> first <> "`"),
     )
 
-    #(val |> pair.first() |> JsonString(), rem) |> Ok()
+    val
+    |> pair.first()
+    |> JsonString()
+    |> pair.new(rem)
+    |> Ok()
   })
 }
 
 pub fn from_string(text: String) -> Result(JsonValue, String) {
+  text
+  |> parse_value()
+  |> result.map(pair.first)
+}
+
+pub fn parse_value(text: String) -> Result(#(JsonValue, String), String) {
   let text = text |> string.trim()
 
   case text |> string.pop_grapheme() {
-    Ok(#("\"", _rest)) -> text |> parse_string() |> result.map(pair.first)
-    Ok(#("t", _rest)) | Ok(#("f", _rest)) ->
-      text |> parse_boolean() |> result.map(pair.first)
-    Ok(#("n", _rest)) -> text |> parse_null() |> result.map(pair.first)
-    Ok(#("[", _rest)) -> parse_array(text)
-    Ok(#("{", _rest)) -> parse_object(text)
-    Ok(#(_, _)) -> text |> parse_number() |> result.map(pair.first)
+    Ok(#("\"", _rest)) -> text |> parse_string()
+    Ok(#("t", _rest)) | Ok(#("f", _rest)) -> text |> parse_boolean()
+    Ok(#("n", _rest)) -> text |> parse_null()
+    Ok(#("[", _rest)) -> text |> parse_array()
+    Ok(#("{", _rest)) -> text |> parse_object()
+    Ok(#(_, _)) -> text |> parse_number()
     Error(Nil) -> Error("Unexpected end of input")
   }
 }
@@ -200,59 +217,135 @@ pub fn to_string(value: JsonValue) -> String {
   }
 }
 
-pub fn parse_array(text: String) -> Result(JsonValue, String) {
+fn parse_array_items(
+  text: String,
+  allow_close: Bool,
+  acc: List(JsonValue),
+) -> Result(#(List(JsonValue), String), String) {
+  let trimmed = text |> string.trim()
+
   use <- bool.guard(
-    when: !string.starts_with(text, "[") || !string.ends_with(text, "]"),
+    when: allow_close && string.starts_with(trimmed, "]"),
+    return: acc
+      |> list.reverse()
+      |> pair.new(string.remove_prefix(trimmed, "]"))
+      |> Ok(),
+  )
+
+  use #(value, rest) <- result.try(parse_value(trimmed))
+  let rest = rest |> string.trim()
+
+  case string.pop_grapheme(rest) {
+    Ok(#(",", after_comma)) ->
+      after_comma
+      |> parse_array_items(False, [value, ..acc])
+
+    Ok(#("]", after_bracket)) ->
+      [value, ..acc]
+      |> list.reverse()
+      |> pair.new(after_bracket)
+      |> Ok()
+
+    _ -> Error("Expected ',' or ']' in array")
+  }
+}
+
+pub fn parse_array(text: String) -> Result(#(JsonValue, String), String) {
+  let trimmed = text |> string.trim()
+
+  use <- bool.guard(
+    when: !string.starts_with(trimmed, "["),
     return: Error("Could not parse array"),
   )
 
-  text
-  |> string.remove_prefix("[")
-  |> string.remove_suffix("]")
-  |> string.split(",")
-  |> list.map(string.trim)
-  |> list.drop_while(fn(s) { string.length(s) == 0 })
-  |> list.map(from_string)
-  |> result.all()
-  |> result.map(JsonArray)
+  use #(items, rem) <- result.try(
+    trimmed
+    |> string.remove_prefix("[")
+    |> parse_array_items(True, []),
+  )
+
+  items
+  |> JsonArray()
+  |> pair.new(rem)
+  |> Ok()
 }
 
-pub fn parse_object(text: String) -> Result(JsonValue, String) {
+fn parse_object_items(
+  text: String,
+  allow_close: Bool,
+  acc: List(#(String, JsonValue)),
+) -> Result(#(List(#(String, JsonValue)), String), String) {
+  let trimmed = text |> string.trim()
+
   use <- bool.guard(
-    when: !string.starts_with(text, "{") || !string.ends_with(text, "}"),
+    when: allow_close && string.starts_with(trimmed, "}"),
+    return: acc
+      |> list.reverse()
+      |> pair.new(trimmed |> string.remove_prefix("}"))
+      |> Ok(),
+  )
+
+  use #(k, rest) <- result.try(
+    trimmed
+    |> parse_string()
+    |> result.map(fn(j_str) {
+      let assert JsonString(str) = j_str |> pair.first()
+
+      str
+      |> pair.new(
+        j_str
+        |> pair.second()
+        |> string.trim(),
+      )
+    }),
+  )
+
+  use rest <- result.try(
+    rest
+    |> string.pop_grapheme()
+    |> result.replace_error("There is no colon found for object")
+    |> result.try(fn(val) {
+      case val {
+        #(":", rest) -> Ok(rest)
+        _ -> Error("There is no colon found for object")
+      }
+    }),
+  )
+
+  use #(value, rest) <- result.try(parse_value(rest))
+  let rest = string.trim(rest)
+
+  case string.pop_grapheme(rest) {
+    Ok(#(",", after_comma)) ->
+      after_comma
+      |> parse_object_items(False, [#(k, value), ..acc])
+
+    Ok(#("}", after_bracket)) ->
+      [k |> pair.new(value), ..acc]
+      |> list.reverse()
+      |> pair.new(after_bracket)
+      |> Ok()
+
+    _ -> Error("Expected ',' or '}' in object")
+  }
+}
+
+pub fn parse_object(text: String) -> Result(#(JsonValue, String), String) {
+  let trimmed = text |> string.trim()
+
+  use <- bool.guard(
+    when: !string.starts_with(trimmed, "{"),
     return: Error("Could not parse object"),
   )
 
-  text
-  |> string.remove_prefix("{")
-  |> string.remove_suffix("}")
-  |> string.split(",")
-  |> list.map(string.trim)
-  |> list.drop_while(fn(s) { string.length(s) == 0 })
-  |> list.map(fn(s) {
-    case
-      s
-      |> string.split(":")
-      |> list.map(string.trim)
-    {
-      [k_str, v_str] -> {
-        use k <- result.try(
-          k_str
-          |> parse_string()
-          |> result.map(fn(j_str) {
-            let assert JsonString(str) = j_str |> pair.first()
-            str
-          }),
-        )
+  use #(items, rem) <- result.try(
+    trimmed
+    |> string.remove_prefix("{")
+    |> parse_object_items(True, []),
+  )
 
-        use v <- result.try(from_string(v_str))
-
-        Ok(#(k, v))
-      }
-
-      _ -> Error("Could not split object attribute")
-    }
-  })
-  |> result.all()
-  |> result.map(JsonObject)
+  items
+  |> JsonObject()
+  |> pair.new(rem)
+  |> Ok()
 }
